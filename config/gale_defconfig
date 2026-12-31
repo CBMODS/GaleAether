@@ -1,0 +1,56 @@
+# GaleAether base defconfig fragment
+# Device: Redmi 13C / POCO C65 (gale, MT6768/MT6769, arm64, 4 GB RAM)
+# Base: GKI 6.6.143 (common-android15-6.6, kernel/common android15-6.6-2026-10)
+#
+# This fragment only contains non-optional, non-profile settings.
+# Optional fragments are generated in out/state/fragments/:
+#   ssg.fragment       (ENABLE_SSG)
+#   kernelsu.fragment  (ENABLE_KERNELSU)
+#   encore.fragment    (ENABLE_ENCORE_FAS)
+#   zram.fragment      (ZRAM_PROFILE)
+
+# Kernel identity
+CONFIG_LOCALVERSION="-GaleAether"
+CONFIG_LOCALVERSION_AUTO=n
+
+# Memory management core (4 GB RAM device)
+# ZRAM/ZSMALLOC stay modules (=m) like stock GKI so the ROM's system_dlkm
+# module layout and modules.load remain unchanged.
+CONFIG_SWAP=y
+# CONFIG_ZSWAP is not set
+CONFIG_PSI=y
+CONFIG_MEMCG=y
+CONFIG_LRU_GEN=y
+CONFIG_LRU_GEN_ENABLED=y
+
+# DroidSpace / container primitives
+CONFIG_CGROUPS=y
+CONFIG_BLK_CGROUP=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_DEVICE=y
+CONFIG_CPUSETS=y
+CONFIG_NAMESPACES=y
+CONFIG_UTS_NS=y
+CONFIG_TIME_NS=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_IPC_NS=y
+CONFIG_SYSVIPC=y
+CONFIG_POSIX_MQUEUE=y
+CONFIG_SECCOMP=y
+CONFIG_OVERLAY_FS=y
+
+# Networking: IPv4/IPv6, NAT, bridge, tethering/hotspot, netns
+CONFIG_NETFILTER=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_IP_NF_IPTABLES=y
+CONFIG_IP_NF_NAT=y
+CONFIG_IP_NF_TARGET_MASQUERADE=y
+CONFIG_IPV6=y
+CONFIG_IPV6_MULTIPLE_TABLES=y
+CONFIG_IP6_NF_IPTABLES=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_BRIDGE=y
+CONFIG_TUN=y
+CONFIG_VETH=y

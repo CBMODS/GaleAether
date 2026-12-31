@@ -1,0 +1,14 @@
+# Synced Android/MediaTek kernel workspace (huge; created by scripts/kernel_setup.sh)
+/kernel/
+
+# Build outputs and logs
+/out/*
+!/out/.gitkeep
+/logs/*
+!/logs/.gitkeep
+
+# Python / editor noise
+__pycache__/
+*.pyc
+.DS_Store
+*.swp

@@ -1,0 +1,211 @@
+name: Build GaleAether Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: 'Expected Linux kernel version (must match kernel-6.6 synced from manifest)'
+        required: true
+        default: '6.6.143'
+        type: string
+      kernelsu_revision:
+        description: 'KernelSU Next revision (tag or commit)'
+        required: true
+        default: 'v3.4.2'
+        type: string
+      enable_ssg:
+        description: 'Enable SSG I/O scheduler patch (CONFIG_MQ_IOSCHED_SSG)'
+        required: true
+        default: true
+        type: boolean
+      enable_encore_fas:
+        description: 'Enable Encore FAS + UPROBES (+ KallRecon submodule) [experimental]'
+        required: true
+        default: false
+        type: boolean
+      enable_abi_bypass:
+        description: 'GKI ABI bypass: remove protected exports list [unsafe, default off]'
+        required: true
+        default: false
+        type: boolean
+      enable_version_bypass:
+        description: 'GKI version bypass: bad_version returns 1 [unsafe, default off]'
+        required: true
+        default: false
+        type: boolean
+      enable_protected_modules_bypass:
+        description: 'GKI protected modules bypass: return empty list [unsafe, default off]'
+        required: true
+        default: false
+        type: boolean
+      zram_profile:
+        description: 'ZRAM/memory profile'
+        required: true
+        default: balanced
+        type: choice
+        options:
+          - balanced
+          - performance
+          - battery
+      build_mode:
+        description: 'Build variant: release = user, debug = user + debug flags'
+        required: true
+        default: release
+        type: choice
+        options:
+          - release
+          - debug
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'logs/**'
+      - 'out/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: galeaether-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build gale MGK kernel
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GALE_PROJECT_ROOT: ${{ github.workspace }}
+      KERNEL_WORKDIR: ${{ github.workspace }}/kernel
+      KERNEL_VERSION: ${{ inputs.kernel_version || '6.6.143' }}
+      KERNELSU_REVISION: ${{ inputs.kernelsu_revision || 'v3.4.2' }}
+      ENABLE_KERNELSU: '1'
+      ENABLE_SSG: ${{ github.event_name == 'workflow_dispatch' && (inputs.enable_ssg && '1' || '0') || '1' }}
+      ENABLE_ENCORE_FAS: ${{ github.event_name == 'workflow_dispatch' && (inputs.enable_encore_fas && '1' || '0') || '0' }}
+      ENABLE_ABI_BYPASS: ${{ github.event_name == 'workflow_dispatch' && (inputs.enable_abi_bypass && '1' || '0') || '0' }}
+      ENABLE_VERSION_BYPASS: ${{ github.event_name == 'workflow_dispatch' && (inputs.enable_version_bypass && '1' || '0') || '0' }}
+      ENABLE_PROTECTED_MODULES_BYPASS: ${{ github.event_name == 'workflow_dispatch' && (inputs.enable_protected_modules_bypass && '1' || '0') || '0' }}
+      ZRAM_PROFILE: ${{ inputs.zram_profile || 'balanced' }}
+      BUILD_MODE: ${{ inputs.build_mode || 'release' }}
+
+    steps:
+      - name: Checkout GaleAether project
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: rokibhasansagar/slimhub_actions@main
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            rsync bc cpio flex bison aptitude aria2 git python-is-python3 tar perl \
+            wget curl lz4 ccache llvm gh zip unzip libssl-dev
+
+      - name: Set up repo tool and git identity
+        run: |
+          mkdir -p "$HOME/.bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.bin/repo"
+          chmod +x "$HOME/.bin/repo"
+          echo "$HOME/.bin" >> "$GITHUB_PATH"
+          git config --global user.name "GaleAether CI"
+          git config --global user.email "galeaether-ci@users.noreply.github.com"
+          git config --global color.ui false
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/out"
+
+      - name: Run GaleAether build pipeline
+        run: |
+          set -o pipefail
+          ./Kernel.sh 2>&1 | tee logs/pipeline.log
+
+      - name: Validate packaged artifacts
+        run: |
+          set -euo pipefail
+          A="out/GaleAether"
+          test -s "$A/Image.gz"
+          test -s "$A/dtbo.img"
+          test -s "$A/kernel-uapi-headers.tar.gz"
+          test -s "$A/build-info.txt"
+          test -s "$A/SHA256SUMS"
+          test -s "$A/dtb/gale.dtb"
+          test -s "$A/dtb/gale-overlay.dtbo"
+          for d in system_dlkm vendor_dlkm vendor_ramdisk misc; do
+            test -d "$A/modules/$d"
+            test -n "$(ls -A "$A/modules/$d")"
+          done
+          (cd "$A" && sha256sum -c SHA256SUMS)
+          tar -tzf "$A/kernel-uapi-headers.tar.gz" >/dev/null
+          gzip -t "$A/Image.gz"
+          grep -q '^GALE_KERNEL_NAME=GaleAether$' "$A/build-info.txt"
+          grep -q '^GALE_DEVICE=gale' "$A/build-info.txt"
+          grep -q '^KERNEL_VERSION=6.6.143$' "$A/build-info.txt" || grep -q "^KERNEL_VERSION=${KERNEL_VERSION}$" "$A/build-info.txt"
+          grep -q '^KERNELSU_ENABLED=1$' "$A/build-info.txt"
+          grep -q '^KERNEL_RELEASE=.*GaleAether' "$A/build-info.txt"
+          echo "--- artifact summary ---"
+          cat out/state/artifact-summary.txt
+          echo "--- top-level SHA256 ---"
+          grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS)$' "$A/SHA256SUMS"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## GaleAether build (run ${{ github.run_id }})"
+            echo
+            echo "- Event: \`${{ github.event_name }}\` / ref: \`${{ github.ref_name }}\`"
+            echo "- Kernel version input: \`${KERNEL_VERSION}\`"
+            echo "- KernelSU Next revision: \`${KERNELSU_REVISION}\`"
+            echo "- SSG: \`${ENABLE_SSG}\` | Encore FAS: \`${ENABLE_ENCORE_FAS}\`"
+            echo "- Bypass (version/abi/protected_modules): \`${ENABLE_VERSION_BYPASS}/${ENABLE_ABI_BYPASS}/${ENABLE_PROTECTED_MODULES_BYPASS}\`"
+            echo "- ZRAM profile: \`${ZRAM_PROFILE}\` | Build mode: \`${BUILD_MODE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -s out/GaleAether/build-info.txt ]; then
+            {
+              echo
+              echo "### build-info.txt"
+              echo '```text'
+              cat out/GaleAether/build-info.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -s out/GaleAether/SHA256SUMS ]; then
+            {
+              echo
+              echo "### Top-level SHA256"
+              echo '```text'
+              grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS)$' out/GaleAether/SHA256SUMS || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "${{ job.status }}" != "success" ]; then
+            {
+              echo
+              echo "### Failure log tail"
+              echo '```text'
+              tail -n 120 logs/pipeline.log 2>/dev/null || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload build logs and state
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GaleAether-logs-${{ github.run_id }}
+          path: |
+            logs/
+            out/state/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Upload GaleAether kernel artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GaleAether-build-${{ github.run_id }}
+          path: out/GaleAether/
+          if-no-files-found: error
+          retention-days: 30

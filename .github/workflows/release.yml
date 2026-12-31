@@ -1,0 +1,142 @@
+name: Release GaleAether Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful "Build GaleAether Kernel" workflow run ID'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag (e.g. gale-6.6.143-GaleAether)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark release as pre-release'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    name: Publish verified artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout GaleAether project
+        uses: actions/checkout@v7
+
+      - name: Validate inputs and build run status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "ERROR: run_id must be numeric" >&2; exit 1; }
+          [[ "${{ inputs.tag }}" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: tag contains invalid characters" >&2; exit 1; }
+          info="$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion,event,headSha,name)"
+          echo "$info"
+          conclusion="$(printf '%s' "$info" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("conclusion") or "")')"
+          if [ "$conclusion" != "success" ]; then
+            echo "ERROR: build run $RUN_ID conclusion is '$conclusion' (must be 'success')" >&2
+            exit 1
+          fi
+
+      - name: Download build artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          rm -rf dl
+          mkdir -p dl
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "GaleAether-build-$RUN_ID" --dir dl
+          test -d dl/GaleAether
+
+      - name: Verify artifact checksums and layout
+        run: |
+          set -euo pipefail
+          A="dl/GaleAether"
+          test -s "$A/Image.gz"
+          test -s "$A/dtbo.img"
+          test -s "$A/kernel-uapi-headers.tar.gz"
+          test -s "$A/build-info.txt"
+          test -s "$A/SHA256SUMS"
+          test -s "$A/dtb/gale.dtb"
+          test -s "$A/dtb/gale-overlay.dtbo"
+          (cd "$A" && sha256sum -c SHA256SUMS)
+          tar -tzf "$A/kernel-uapi-headers.tar.gz" >/dev/null
+          gzip -t "$A/Image.gz"
+          for d in system_dlkm vendor_dlkm vendor_ramdisk misc; do
+            test -d "$A/modules/$d"
+            test -n "$(ls -A "$A/modules/$d")"
+          done
+          test "$(find "$A/modules" -type f -name '*.ko' | wc -l)" -gt 100
+          grep -q '^GALE_KERNEL_NAME=GaleAether$' "$A/build-info.txt"
+          grep -q '^GALE_DEVICE=gale' "$A/build-info.txt"
+          grep -q '^KERNEL_RELEASE=.*GaleAether' "$A/build-info.txt"
+          grep -q '^KERNELSU_ENABLED=1$' "$A/build-info.txt"
+          echo "Artifact verification passed."
+
+      - name: Prepare release bundle and notes
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          BUNDLE="GaleAether-${TAG}-artifacts.zip"
+          (cd dl && zip -qr "../${BUNDLE}" GaleAether)
+          test -s "${BUNDLE}"
+          sha256sum "${BUNDLE}" > "${BUNDLE}.sha256"
+          python3 scripts/release_notes.py \
+            --build-info dl/GaleAether/build-info.txt \
+            --sums dl/GaleAether/SHA256SUMS \
+            --bundle "${BUNDLE}" \
+            --run-id "$RUN_ID" \
+            > release-notes.md
+          cat release-notes.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "ERROR: release '$TAG' already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          args=(--title "GaleAether $TAG" --notes-file release-notes.md --target "$GITHUB_SHA")
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${args[@]}" \
+            "GaleAether-${TAG}-artifacts.zip" \
+            "GaleAether-${TAG}-artifacts.zip.sha256" \
+            "dl/GaleAether/Image.gz" \
+            "dl/GaleAether/dtbo.img" \
+            "dl/GaleAether/kernel-uapi-headers.tar.gz" \
+            "dl/GaleAether/build-info.txt" \
+            "dl/GaleAether/SHA256SUMS"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## GaleAether release"
+            echo
+            echo "- Build run: \`${{ inputs.run_id }}\`"
+            echo "- Tag: \`${{ inputs.tag }}\`"
+            echo "- Prerelease: \`${{ inputs.prerelease }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -s release-notes.md ]; then
+            echo >> "$GITHUB_STEP_SUMMARY"
+            cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+          fi
