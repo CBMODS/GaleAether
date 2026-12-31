@@ -56,12 +56,12 @@ jobs:
           mkdir -p dl
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "GaleAether-build-$RUN_ID" --dir dl
-          test -d dl/GaleAether
+          test -s dl/Image.gz
 
       - name: Verify artifact checksums and layout
         run: |
           set -euo pipefail
-          A="dl/GaleAether"
+          A="dl"
           test -s "$A/Image.gz"
           test -s "$A/dtbo.img"
           test -s "$A/kernel-uapi-headers.tar.gz"
@@ -96,14 +96,14 @@ jobs:
           set -euo pipefail
           TAG="${{ inputs.tag }}"
           BUNDLE="GaleAether-${TAG}-artifacts.zip"
-          (cd dl && zip -qr "../${BUNDLE}" GaleAether)
+          (cd dl && zip -qr "../${BUNDLE}" .)
           test -s "${BUNDLE}"
           sha256sum "${BUNDLE}" > "${BUNDLE}.sha256"
-          AK_ZIP="$(find dl/GaleAether -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          AK_ZIP="$(find dl -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$AK_ZIP"
           python3 scripts/release_notes.py \
-            --build-info dl/GaleAether/build-info.txt \
-            --sums dl/GaleAether/SHA256SUMS \
+            --build-info dl/build-info.txt \
+            --sums dl/SHA256SUMS \
             --bundle "${BUNDLE}" \
             --anykernel "${AK_ZIP}" \
             --run-id "$RUN_ID" \
@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ inputs.tag }}"
-          AK_ZIP="$(find dl/GaleAether -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          AK_ZIP="$(find dl -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
           test -n "$AK_ZIP"
           AK_BASENAME="$(basename "$AK_ZIP")"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -132,13 +132,13 @@ jobs:
           gh release create "$TAG" "${args[@]}" \
             "GaleAether-${TAG}-artifacts.zip" \
             "GaleAether-${TAG}-artifacts.zip.sha256" \
-            "dl/GaleAether/${AK_BASENAME}" \
-            "dl/GaleAether/${AK_BASENAME}.sha256" \
-            "dl/GaleAether/Image.gz" \
-            "dl/GaleAether/dtbo.img" \
-            "dl/GaleAether/kernel-uapi-headers.tar.gz" \
-            "dl/GaleAether/build-info.txt" \
-            "dl/GaleAether/SHA256SUMS"
+            "dl/${AK_BASENAME}" \
+            "dl/${AK_BASENAME}.sha256" \
+            "dl/Image.gz" \
+            "dl/dtbo.img" \
+            "dl/kernel-uapi-headers.tar.gz" \
+            "dl/build-info.txt" \
+            "dl/SHA256SUMS"
 
       - name: Write job summary
         if: always()
