@@ -11,7 +11,7 @@
 
 # Kernel identity
 CONFIG_LOCALVERSION="-GaleAether"
-CONFIG_LOCALVERSION_AUTO=n
+# CONFIG_LOCALVERSION_AUTO is not set
 
 # Memory management core (4 GB RAM device)
 # ZRAM/ZSMALLOC stay modules (=m) like stock GKI so the ROM's system_dlkm

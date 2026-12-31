@@ -246,12 +246,38 @@ cmd_configure() {
         "$frag_dir/zram.fragment"
     )
     local f
+    local raw="$frag_dir/combined.raw.fragment"
+    : > "$raw"
     for f in "${order[@]}"; do
         [ -f "$f" ] || continue
         # Keep only valid Kconfig fragment lines; drop comments and blanks.
-        grep -E '^(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$f" >> "$combined" || true
+        grep -E '^(CONFIG_[A-Za-z0-9_]+=|# CONFIG_[A-Za-z0-9_]+ is not set$)' "$f" >> "$raw" || true
     done
+    # Deduplicate symbols (last occurrence wins, preserving order). Kleaf's
+    # fragment consistency checker runs grep per symbol and breaks on
+    # duplicate lines in the fragment.
+    python3 - "$raw" "$combined" <<'PY'
+import re
+import sys
+
+src, dst = sys.argv[1], sys.argv[2]
+pat = re.compile(r'^(?:CONFIG_([A-Za-z0-9_]+)=|# CONFIG_([A-Za-z0-9_]+) is not set$)')
+entries = {}
+for line in open(src, encoding='utf-8'):
+    line = line.rstrip('\n')
+    m = pat.match(line)
+    if not m:
+        continue
+    key = m.group(1) or m.group(2)
+    if key in entries:
+        del entries[key]
+    entries[key] = line
+with open(dst, 'w', encoding='utf-8') as fh:
+    for line in entries.values():
+        fh.write(line + '\n')
+PY
     [ -s "$combined" ] || die "Combined defconfig fragment is empty"
+    rm -f "$raw"
 
     # Sanity: requested features must have produced their fragment.
     if is_on "$ENABLE_SSG" && [ ! -s "$frag_dir/ssg.fragment" ]; then

@@ -51,14 +51,10 @@ CONFIG_CRYPTO_LZ4=y
 CONFIG_CRYPTO_ZSTD=y
 EOF
 
-# Kconfig choice for the default zram compressor.
-for sym in ZRAM_DEF_COMP_LZORLE ZRAM_DEF_COMP_ZSTD ZRAM_DEF_COMP_LZ4 ZRAM_DEF_COMP_LZO ZRAM_DEF_COMP_LZ4HC ZRAM_DEF_COMP_842; do
-    if [ "$sym" = "$choice_symbol" ]; then
-        echo "CONFIG_${sym}=y" >> "$FRAG"
-    else
-        echo "# CONFIG_${sym} is not set" >> "$FRAG"
-    fi
-done
+# Kconfig choice for the default zram compressor: only the selected choice
+# entry is written; unselected choice entries are not present in .config and
+# would fail Kleaf's fragment consistency checker.
+echo "CONFIG_${choice_symbol}=y" >> "$FRAG"
 
 cat > "$GALE_STATE_DIR/zram.env" <<EOF
 ZRAM_PROFILE=$profile
