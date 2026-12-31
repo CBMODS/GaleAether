@@ -136,7 +136,13 @@ jobs:
             test -d "$A/modules/$d"
             test -n "$(ls -A "$A/modules/$d")"
           done
+          AK_ZIP="$(find "$A" -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          test -n "$AK_ZIP"
+          test -s "$AK_ZIP"
+          test -s "${AK_ZIP}.sha256"
+          ./scripts/verify_anykernel.sh "$AK_ZIP" "$A/Image.gz"
           (cd "$A" && sha256sum -c SHA256SUMS)
+          (cd "$A" && sha256sum -c "$(basename "${AK_ZIP}.sha256")")
           tar -tzf "$A/kernel-uapi-headers.tar.gz" >/dev/null
           gzip -t "$A/Image.gz"
           grep -q '^GALE_KERNEL_NAME=GaleAether$' "$A/build-info.txt"
@@ -147,7 +153,7 @@ jobs:
           echo "--- artifact summary ---"
           cat out/state/artifact-summary.txt
           echo "--- top-level SHA256 ---"
-          grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS)$' "$A/SHA256SUMS"
+          grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS|.*AnyKernel3\.zip)$' "$A/SHA256SUMS"
 
       - name: Write job summary
         if: always()
@@ -161,6 +167,13 @@ jobs:
             echo "- SSG: \`${ENABLE_SSG}\` | Encore FAS: \`${ENABLE_ENCORE_FAS}\`"
             echo "- Bypass (version/abi/protected_modules): \`${ENABLE_VERSION_BYPASS}/${ENABLE_ABI_BYPASS}/${ENABLE_PROTECTED_MODULES_BYPASS}\`"
             echo "- ZRAM profile: \`${ZRAM_PROFILE}\` | Build mode: \`${BUILD_MODE}\`"
+            if [ -s out/state/artifact-summary.txt ]; then
+              ak_name="$(sed -n 's/^anykernel_zip=//p' out/state/artifact-summary.txt | head -n1)"
+              ak_sha="$(sed -n 's/^anykernel_zip_sha256=//p' out/state/artifact-summary.txt | head -n1)"
+              if [ -n "$ak_name" ]; then
+                echo "- AnyKernel3 ZIP (kernel-only): \`$ak_name\` (SHA256 \`$ak_sha\`)"
+              fi
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -s out/GaleAether/build-info.txt ]; then
             {
@@ -176,7 +189,7 @@ jobs:
               echo
               echo "### Top-level SHA256"
               echo '```text'
-              grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS)$' out/GaleAether/SHA256SUMS || true
+              grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|SHA256SUMS|.*AnyKernel3\.zip)$' out/GaleAether/SHA256SUMS || true
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
           fi

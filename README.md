@@ -93,10 +93,19 @@ GaleAether/
   kernel-uapi-headers.tar.gz
   build-info.txt
   SHA256SUMS
+  GaleAether-6.6.143-gale-AnyKernel3.zip
+  GaleAether-6.6.143-gale-AnyKernel3.zip.sha256
 ```
 
 Only generated build artifacts are packaged (no source, no misc build directories).
 `dtbo.img` is raw MGK output: not AVB-repacked, not verified for a specific ROM.
+
+The AnyKernel3 ZIP is **kernel-only**: it contains `Image.gz` plus the AnyKernel3
+installer and replaces only the kernel in the active `boot` slot (device check
+`gale`/`gust`, A/B slot auto-detect). It does **not** contain or flash modules,
+`vendor_boot`, `vendor_dlkm`, `system_dlkm` or `dtbo`. The MGK build target still
+compiles device modules as a build side effect, but they are not required inside the
+AnyKernel3 ZIP and are not included in it. See [Install guide](docs/install.md).
 
 ## Repository layout
 
@@ -122,6 +131,7 @@ logs/, out/                     generated outputs (gitignored)
 - [GKI bypass switches](docs/bypass.md)
 - [Components: SSG, KernelSU Next, Encore FAS/KallRecon, BBRv3](docs/components.md)
 - [CI and release workflow](docs/ci.md)
+- [Install guide (AnyKernel3)](docs/install.md)
 
 ## License
 

@@ -40,6 +40,7 @@ def main() -> int:
     ap.add_argument("--build-info", required=True)
     ap.add_argument("--sums", required=True)
     ap.add_argument("--bundle", required=True)
+    ap.add_argument("--anykernel", default="")
     ap.add_argument("--run-id", required=True)
     args = ap.parse_args()
 
@@ -48,6 +49,10 @@ def main() -> int:
     bundle = Path(args.bundle)
     bundle_sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
     bundle_name = bundle.name
+    anykernel = Path(args.anykernel) if args.anykernel else None
+    anykernel_name = anykernel.name if anykernel else ""
+    anykernel_sha = hashlib.sha256(anykernel.read_bytes()).hexdigest() if anykernel else ""
+    anykernel_size = anykernel.stat().st_size if anykernel else 0
 
     def v(key: str, default: str = "n/a") -> str:
         return info.get(key, default) or default
@@ -99,6 +104,8 @@ def main() -> int:
         "",
         f"- `{bundle_name}`: `{bundle_sha}`",
     ]
+    if anykernel:
+        lines.append(f"- `{anykernel_name}` ({anykernel_size} bytes): `{anykernel_sha}`")
     for name in TOP_LEVEL_FILES:
         if name in sums:
             lines.append(f"- `{name}`: `{sums[name]}`")
@@ -107,16 +114,36 @@ def main() -> int:
         "Full per-file checksums (including all modules, dtb and dtbo entries) are in the "
         "`SHA256SUMS` asset; the archive contains the complete `GaleAether/` artifact directory.",
         "",
+        "## AnyKernel3 ZIP (kernel-only)",
+        "",
+    ]
+    if anykernel:
+        lines += [
+            f"- File: `{anykernel_name}`",
+            f"- SHA256: `{anykernel_sha}`",
+            "",
+            "This ZIP is built from the verified `Image.gz` and the AnyKernel3 installer "
+            "(`anykernel.sh`, `tools/`, `META-INF/`). It replaces only the kernel in the active "
+            "`boot` slot and preserves the existing ramdisk/dtb. It does **not** include or "
+            "flash modules, `vendor_boot`, `vendor_dlkm`, `system_dlkm` or `dtbo`.",
+            "",
+            "Install only on `gale`/`gust` with an unlocked bootloader and a 6.6 ROM. Make a "
+            "known-good `boot`/`vendor_boot`/`dtbo` backup first. If the ROM modules were built "
+            "for a different kernel release they may fail to load; restore the stock boot image "
+            "if the device does not boot. Hardware/boot validation is still required.",
+        ]
+    else:
+        lines.append("- No AnyKernel3 ZIP was attached to this release.")
+    lines += [
+        "",
         "## Verification and flashing notes",
         "",
         "- Artifact integrity was verified with `sha256sum -c SHA256SUMS` before publishing.",
         "- `dtbo.img` is the raw MGK build output. It is **not** AVB-repacked or validated "
         "against a specific ROM; do not flash blindly.",
         "- Modules are grouped by expected partition (`modules/system_dlkm`, "
-        "`modules/vendor_dlkm`, `modules/vendor_ramdisk`, `modules/misc`).",
-        "- No flashable ZIP is published automatically: this project only releases raw, "
-        "checksum-verified build artifacts. A flashable package requires a verified installer "
-        "and was not validated on hardware.",
+        "`modules/vendor_dlkm`, `modules/vendor_ramdisk`, `modules/misc`). The AnyKernel3 ZIP "
+        "does not include them.",
         "- Compilation and static config validation do not prove boot or hardware "
         "functionality. Flash at your own risk and keep a known-good backup.",
         "",

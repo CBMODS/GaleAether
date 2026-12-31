@@ -14,14 +14,14 @@ llvm gh zip unzip libssl-dev`. The `repo` launcher is installed under `$HOME/.bi
 Only public HTTPS sources and `GITHUB_TOKEN` are used; no custom secrets are required.
 
 Steps: checkout → free disk → install deps → repo tool/git identity → `./Kernel.sh` (tee to
-`logs/pipeline.log`) → package validation (file presence, `sha256sum -c`, gzip/tar integrity,
-build-info fields) → job summary → upload artifacts.
+`logs/pipeline.log`) → package validation (file presence, AnyKernel3 ZIP verification,
+`sha256sum -c`, gzip/tar integrity, build-info fields) → job summary → upload artifacts.
 
 Uploaded artifacts:
 
 | Artifact | Contents | When |
 |---|---|---|
-| `GaleAether-build-<run_id>` | `out/GaleAether/` | only on success |
+| `GaleAether-build-<run_id>` | `out/GaleAether/` (including kernel-only AnyKernel3 ZIP + `.sha256`) | only on success |
 | `GaleAether-logs-<run_id>` | `logs/`, `out/state/` | always |
 
 No build outputs are cached between revisions.
@@ -38,21 +38,27 @@ Safety gates before publishing:
 
 1. `gh run view` confirms the run conclusion is `success` and workflow is the build workflow.
 2. Downloads `GaleAether-build-<run_id>` artifact.
-3. Verifies layout and `sha256sum -c SHA256SUMS`, gzip/tar validity, module presence and
-   build-info identity fields.
+3. Verifies layout, AnyKernel3 ZIP contents/Image.gz match, and `sha256sum -c SHA256SUMS`,
+   gzip/tar validity, module presence and build-info identity fields.
 4. Builds `GaleAether-<tag>-artifacts.zip` and `.sha256`.
 5. Generates release notes (kernel version, source/manifest commits, KernelSU Next revision,
    date, ZRAM profile/compressor/size, feature/bypass flags, DroidSpace, memory tuning,
-   SHA256 values, flashing warnings).
-6. Refuses to overwrite an existing release. Uploads bundle + top-level artifacts.
+   AnyKernel3 ZIP SHA256, flashing warnings).
+6. Refuses to overwrite an existing release. Uploads bundle, kernel-only AnyKernel3 ZIP
+   (+ `.sha256`), and top-level artifacts.
 
 ### Flashable ZIP policy
 
-`release.yml` does **not** generate a flashable ZIP. It publishes checksum-verified raw
-artifacts and an artifact archive only. A flashable package needs a verified installer
-(AnyKernel3 or correctly AVB-repacked boot/vendor_boot/vendor_dlkm/system_dlkm images)
-that matches the ROM and has been validated on hardware; none is bundled or verified here.
-`dtbo.img` is raw MGK output and not AVB-repacked.
+`package_artifacts.sh` builds a **kernel-only AnyKernel3 ZIP** from the verified
+`Image.gz` (`GaleAether-<kernel_version>-gale-AnyKernel3.zip`) plus its `.sha256`.
+`anykernel.sh` checks device `gale`/`gust`, targets the active `boot` slot with
+`is_slot_device=auto`, preserves the existing ramdisk/dtb (`no_magisk_check=1`), and has
+`do.modules=0` / `do.systemless=0`. The ZIP does not include modules or partition images
+(`vendor_boot`, `vendor_dlkm`, `system_dlkm`, `dtbo`).
+
+The MGK build target still compiles device modules as part of the build, but they are not
+packed into the AnyKernel3 ZIP. `dtbo.img` remains raw MGK output and is not AVB-repacked.
+Hardware boot/install validation is not claimed by CI; keep a known-good backup.
 
 ## Reproducibility notes
 

@@ -69,7 +69,13 @@ jobs:
           test -s "$A/SHA256SUMS"
           test -s "$A/dtb/gale.dtb"
           test -s "$A/dtb/gale-overlay.dtbo"
+          AK_ZIP="$(find "$A" -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          test -n "$AK_ZIP"
+          test -s "$AK_ZIP"
+          test -s "${AK_ZIP}.sha256"
+          ./scripts/verify_anykernel.sh "$AK_ZIP" "$A/Image.gz"
           (cd "$A" && sha256sum -c SHA256SUMS)
+          (cd "$A" && sha256sum -c "$(basename "${AK_ZIP}.sha256")")
           tar -tzf "$A/kernel-uapi-headers.tar.gz" >/dev/null
           gzip -t "$A/Image.gz"
           for d in system_dlkm vendor_dlkm vendor_ramdisk misc; do
@@ -93,10 +99,13 @@ jobs:
           (cd dl && zip -qr "../${BUNDLE}" GaleAether)
           test -s "${BUNDLE}"
           sha256sum "${BUNDLE}" > "${BUNDLE}.sha256"
+          AK_ZIP="$(find dl/GaleAether -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          test -n "$AK_ZIP"
           python3 scripts/release_notes.py \
             --build-info dl/GaleAether/build-info.txt \
             --sums dl/GaleAether/SHA256SUMS \
             --bundle "${BUNDLE}" \
+            --anykernel "${AK_ZIP}" \
             --run-id "$RUN_ID" \
             > release-notes.md
           cat release-notes.md
@@ -109,6 +118,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ inputs.tag }}"
+          AK_ZIP="$(find dl/GaleAether -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print -quit)"
+          test -n "$AK_ZIP"
+          AK_BASENAME="$(basename "$AK_ZIP")"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "ERROR: release '$TAG' already exists; refusing to overwrite" >&2
             exit 1
@@ -120,6 +132,8 @@ jobs:
           gh release create "$TAG" "${args[@]}" \
             "GaleAether-${TAG}-artifacts.zip" \
             "GaleAether-${TAG}-artifacts.zip.sha256" \
+            "dl/GaleAether/${AK_BASENAME}" \
+            "dl/GaleAether/${AK_BASENAME}.sha256" \
             "dl/GaleAether/Image.gz" \
             "dl/GaleAether/dtbo.img" \
             "dl/GaleAether/kernel-uapi-headers.tar.gz" \

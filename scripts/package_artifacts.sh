@@ -228,14 +228,21 @@ TOOLCHAIN_CLANG=$clang_version
 TOOLCHAIN_BAZEL=$bazel_version
 EOF
 
+# Kernel-only AnyKernel3 ZIP (flashes Image.gz only; no modules/partitions).
+"$GALE_PROJECT_ROOT/scripts/package_anykernel.sh"
+
 (
     cd "$SRC"
     find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
     sha256sum -c SHA256SUMS >/dev/null
 )
 
+anykernel_zip="$(find "$SRC" -maxdepth 1 -type f -name '*-AnyKernel3.zip' -print | LC_ALL=C sort | head -n 1)"
+[ -n "$anykernel_zip" ] && [ -s "$anykernel_zip" ] || die "Missing/empty AnyKernel3 ZIP in $SRC"
+anykernel_zip_name="$(basename "$anykernel_zip")"
+
 # Final layout validation: only the required generated artifacts.
-for f in Image.gz dtbo.img kernel-uapi-headers.tar.gz build-info.txt SHA256SUMS; do
+for f in Image.gz dtbo.img kernel-uapi-headers.tar.gz build-info.txt SHA256SUMS "$anykernel_zip_name" "$anykernel_zip_name.sha256"; do
     [ -s "$SRC/$f" ] || die "Missing/empty artifact: $SRC/$f"
 done
 [ -d "$SRC/dtb" ] && [ -n "$(ls -A "$SRC/dtb")" ] || die "dtb/ is empty"
@@ -260,9 +267,12 @@ fi
     echo "modules_count=$(find "$SRC/modules" -type f -name '*.ko' | wc -l | tr -d ' ')"
     echo "dtb_files=$(find "$SRC/dtb" -maxdepth 1 -type f | wc -l | tr -d ' ')"
     echo "artifact_files=$(find "$SRC" -type f | wc -l | tr -d ' ')"
+    echo "anykernel_zip=$anykernel_zip_name"
+    echo "anykernel_zip_bytes=$(stat -c %s "$anykernel_zip")"
+    echo "anykernel_zip_sha256=$(sha256sum "$anykernel_zip" | cut -d' ' -f1)"
 } > "$S/artifact-summary.txt"
 
 log "Artifacts packaged in $SRC"
 cat "$S/artifact-summary.txt"
 echo "--- SHA256SUMS (top-level) ---"
-grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt)$' "$SRC/SHA256SUMS" || true
+grep -E '  (Image\.gz|dtbo\.img|kernel-uapi-headers\.tar\.gz|build-info\.txt|.*AnyKernel3\.zip)$' "$SRC/SHA256SUMS" || true
