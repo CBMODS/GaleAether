@@ -45,6 +45,21 @@ if [ "$rc" -ne 0 ]; then
     die "Kernel build failed (exit $rc). See $logfile"
 fi
 
+# KernelSU version metadata must come from the pinned clone, not the fallback
+# that Kbuild uses when the sandbox hides .git. See setup_kernelsu.sh.
+if [ -f "$GALE_STATE_DIR/kernelsu.env" ] && grep -q '^KERNELSU_ENABLED=1$' "$GALE_STATE_DIR/kernelsu.env"; then
+    ksu_ver="$(grep '^KERNELSU_VERSION=' "$GALE_STATE_DIR/kernelsu.env" | cut -d= -f2)"
+    ksu_tag="$(grep '^KERNELSU_TAG=' "$GALE_STATE_DIR/kernelsu.env" | cut -d= -f2)"
+    grep -Fq -- "-- KernelSU-Next version: $ksu_ver" "$logfile" \
+        || die "KernelSU-Next version mismatch in build log (expected $ksu_ver)"
+    grep -Fq -- "-- KernelSU-Next tag: $ksu_tag" "$logfile" \
+        || die "KernelSU-Next tag mismatch in build log (expected $ksu_tag)"
+    if grep -Fq -- "-- KernelSU-Next version fallback:" "$logfile"; then
+        die "KernelSU-Next built with fallback version metadata"
+    fi
+    log "KernelSU-Next build metadata verified: version=$ksu_ver tag=$ksu_tag"
+fi
+
 DIST="$KERNEL_WORKDIR/out/$DEVICE/dist"
 INTERMEDIATE="$KERNEL_WORKDIR/out/dist/$DEVICE_MODULES_DIR"
 require_dir "$DIST"

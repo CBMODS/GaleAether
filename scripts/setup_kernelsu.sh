@@ -110,6 +110,43 @@ ksu_tag="$(git -C "$KSU_DIR" describe --tags --exact-match HEAD 2>/dev/null || t
 ksu_count="$(git -C "$KSU_DIR" rev-list --count HEAD 2>/dev/null || echo 0)"
 ksu_version=$((30000 + ksu_count))
 
+# Kleaf/Bazel materializes drivers/kernelsu as a plain directory inside the
+# sandbox, so KernelSU's own Kbuild git detection falls back to version 1 /
+# v0.0.1. Inject the exact pinned values so the built kernel reports the real
+# KSU version metadata (idempotent; marked block is replaced on reruns).
+python3 - "$KSU_DIR/kernel/Kbuild" "$ksu_count" "$ksu_tag" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+kbuild = Path(sys.argv[1])
+count, tag = sys.argv[2], sys.argv[3]
+text = kbuild.read_text(encoding='utf-8')
+marker = 'GaleAether: deterministic KernelSU version'
+begin = '# >>> ' + marker + ' >>>'
+end = '# <<< ' + marker + ' <<<'
+text = re.sub(
+    re.escape(begin) + r'.*?' + re.escape(end) + r'\n?',
+    '',
+    text,
+    flags=re.S,
+)
+anchor = '# Calculate version if git version is available'
+if anchor not in text:
+    sys.exit('KernelSU Kbuild anchor not found: ' + anchor)
+block = (
+    begin + '\n'
+    '# Kleaf sandbox strips .git; pin version/tag from the checked-out clone.\n'
+    'KSU_GIT_VERSION := ' + count + '\n'
+    'KSU_GIT_TAG := ' + tag + '\n'
+    'KSU_GIT_VERSION_VALID := 1\n'
+    + end + '\n'
+)
+text = text.replace(anchor, block + anchor, 1)
+kbuild.write_text(text, encoding='utf-8')
+PY
+grep -q '^KSU_GIT_VERSION_VALID := 1$' "$KSU_DIR/kernel/Kbuild" || die "Failed to pin KernelSU version in Kbuild"
+
 cat > "$GALE_STATE_DIR/kernelsu.env" <<EOF
 KERNELSU_ENABLED=1
 KERNELSU_REVISION_REQUESTED=$rev

@@ -10,6 +10,13 @@
   symlink `drivers/kernelsu -> ../KernelSU-Next/kernel`,
   `obj-$(CONFIG_KSU) += kernelsu/` in `drivers/Makefile`,
   `source "drivers/kernelsu/Kconfig"` before `endmenu` in `drivers/Kconfig`.
+- Kleaf/Bazel materializes `drivers/kernelsu` as a plain directory in the sandbox
+  (the symlink target's `.git` is not visible), so KernelSU's own Kbuild git
+  detection falls back to `KSU_VERSION=1` / `v0.0.1`. `setup_kernelsu.sh` therefore
+  injects the exact values from the pinned clone into `KernelSU-Next/kernel/Kbuild`
+  (`KSU_GIT_VERSION := <rev-list count>`, `KSU_GIT_TAG := <tag>`,
+  `KSU_GIT_VERSION_VALID := 1`) before the Kbuild version calculation. For `v3.4.2`
+  this yields `KSU_VERSION=33355`, tag `v3.4.2`; CI validates the build log.
 - Fragment: `CONFIG_KSU=y` (plus `CONFIG_KSU_DEBUG=y` only when `BUILD_MODE=debug`).
   v3.4.2 Kconfig has only `KSU`, `KSU_DEBUG`, `KSU_DISABLE_MANAGER`, `KSU_DISABLE_POLICY`,
   `KSU_X86_PATCH_SYSCALL_DISPATCHER`; stale symbols such as `KSU_MANUAL_HOOK`,
